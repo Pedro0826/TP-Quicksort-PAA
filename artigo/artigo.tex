@@ -1,0 +1,283 @@
+\documentclass[12pt]{article}
+
+\usepackage{sbc-template}
+\usepackage{graphicx,url}
+\usepackage[brazilian]{babel}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{microtype}
+
+\sloppy
+
+\title{Estudo Comparativo de Versões do Quicksort: \\ Tradicional, Híbrido e Híbrido com Mediana de Três}
+
+\author{Cauã Armani Diniz\inst{1}, Pedro Vitor Martins Caiafa Andrade\inst{1}}
+
+\address{Departamento de Ciência da Computação\\
+  Instituto de Ciências Exatas e Tecnológicas\\
+  \email{\{caua.diniz,pedro.caiafa\}@estudante.ufmg.br}
+}
+
+\begin{document}
+
+\maketitle
+
+%% ------------------------------------------------------------
+\begin{resumo}
+  Este artigo apresenta um estudo experimental comparativo de três variantes do Quicksort: tradicional recursivo, híbrido com Insertion Sort para partições menores que $M$, e híbrido com mediana de três. Desenvolvidas em C, as versões foram avaliadas em cinco perfis de entrada (aleatório, ordenado, inverso, repetidos e pior caso) de 1.000 a 50.000 elementos. A calibração empírica determinou $M=30$ como ótimo, gerando ganho de 11\% a 13\% em entradas aleatórias ao atenuar o custo recursivo. Em entradas ordenadas e de pior caso, a versão tradicional degradou para $O(n^2)$ e provocou estouro de pilha para $n=50.000$ na configuração padrão (2~MB). A versão híbrida com mediana de três neutralizou a degeneração, garantindo tempo $O(n \log n)$ e aceleração superior a 1.500 vezes.
+\end{resumo}
+
+\noindent\textbf{Palavras-chave:} Quicksort, Insertion Sort, algoritmo híbrido, mediana de três, análise experimental.
+
+%% ------------------------------------------------------------
+\section{Introdução}
+\label{sec:introducao}
+
+A ordenação é uma das operações computacionais mais relevantes na infraestrutura de software moderna. Introduzido por Hoare (1962)~\cite{hoare1962}, o Quicksort consolidou-se como um dos métodos mais utilizados na prática por sua estrita localidade de referência espacial e reduzido fator constante no caso médio, cuja complexidade é $\Theta(n \log n)$.
+
+Entretanto, a formulação canônica do algoritmo apresenta duas vulnerabilidades bem documentadas: (i) a susceptibilidade à degradação para tempo quadrático ($O(n^2)$) e profundidade de recursão linear ($O(n)$) quando submetido a entradas desfavoráveis com escolhas ingênuas de pivô; e (ii) a sobrecarga decorrente de sucessivas chamadas recursivas para subproblemas de tamanho diminuto ($n \le 20$), nos quais o custo de manipulação de quadros de pilha na arquitetura supera o trabalho útil de ordenação.
+
+Para mitigar esses gargalos, Sedgewick (1978)~\cite{sedgewick1978} recomendou interromper a recursão e acionar o Insertion Sort para subvetores com menos de $M$ elementos, além de determinar o pivô através da mediana de três elementos.
+
+Este trabalho investiga o impacto dessas técnicas no desempenho prático do Quicksort a partir de três variantes controladas:
+(a) \textbf{Tradicional:} recursivo com partição de Lomuto e pivô final;
+(b) \textbf{Híbrido:} idêntico a (a), com Insertion Sort quando o tamanho for inferior a $M$;
+(c) \textbf{Híbrido com Mediana de Três:} combina o corte $M$ com pivô definido pela mediana entre o primeiro, o elemento central e o último.
+Métricas de tempo de relógio monotônico, comparações e trocas/deslocamentos foram registradas em cinco perfis de teste com até 50.000 elementos.
+
+%% ------------------------------------------------------------
+\section{Fundamentação Teórica}
+\label{sec:fundamentacao}
+
+O Quicksort baseia-se no paradigma de divisão e conquista~\cite{cormen2009}: particiona o vetor $A[p \dots r]$ em torno de um pivô $x = A[q]$, ordena recursivamente os subvetores $A[p \dots q-1]$ e $A[q+1 \dots r]$, e dispensa etapa explícita de combinação por operar \textit{in-place}. No esquema de Lomuto~\cite{cormen2009}, o pivô é fixado em $A[r]$ e uma varredura agrupa os elementos menores à esquerda, posicionando o pivô em sua localização definitiva ao término.
+
+A relação de recorrência do tempo de execução é expressa por:
+\begin{equation}
+  T(n) = T(k) + T(n - k - 1) + \Theta(n)
+  \label{eq:recorrencia}
+\end{equation}
+onde $k$ é a quantidade de elementos à esquerda do pivô após o particionamento. No caso balanceado ($k \approx n/2$), obtém-se $T(n) = \Theta(n \log n)$. Caso as partições sejam desbalanceadas ($k = 0$ ou $k = n-1$), o tempo torna-se $T(n) = \Theta(n^2)$ com total de comparações $C(n) = n(n-1)/2$. Para $n = 50.000$, totalizam-se $1.249.975.000$ comparações e uma profundidade de recursão de 50.000 níveis, capaz de provocar esgotamento de pilha (\textit{stack overflow}).
+
+O Insertion Sort possui complexidade $O(k^2)$ no pior caso, mas opera com laço simples, excelente localidade temporal/espacial no cache L1 e sem custo de quadros de pilha. Assim, o Quicksort híbrido suspende a partição quando $r - p + 1 < M$, ordenando blocos pequenos por inserção direta.
+
+Por sua vez, a técnica da \textit{mediana de três} inspeciona $A[p]$, $A[\lfloor(p+r)/2\rfloor]$ e $A[r]$, ordena o trio com até 3 comparações e coloca a mediana em $A[r]$. Em vetores ordenados ou inversos, isso elege o elemento central exato, garantindo partições simétricas e mantendo a complexidade em $\Theta(n \log n)$.
+
+%% ------------------------------------------------------------
+\section{Trabalhos Relacionados}
+\label{sec:relacionados}
+
+Hoare (1962)~\cite{hoare1962} formulou o Quicksort e deduziu a média teórica de $2n \ln n \approx 1{,}386 n \log_2 n$ comparações, alertando para a vulnerabilidade ao pior caso quadrático. Sedgewick (1978)~\cite{sedgewick1978} realizou análise exata do custo em instruções, demonstrando que delegar subproblemas pequenos ($M \in [5, 25]$) ao Insertion Sort e aplicar mediana de três reduz o tempo de CPU em 15\% a 20\%.
+
+Bentley e McIlroy (1993)~\cite{bentley1993} projetaram o `qsort` das bibliotecas C padrão, ressaltando o tratamento de chaves repetidas via particionamento em 3 vias. Musser (1997)~\cite{musser1997} desenvolveu o \textit{Introsort} (padrão da STL C++), que monitora a profundidade de recursão e comuta deterministicamente para o Heapsort ($O(n \log n)$) caso o Quicksort atinja $2\lfloor \log_2 n \rfloor$ níveis, prevenindo o pior caso de forma irrestrita.
+
+%% ------------------------------------------------------------
+\section{Metodologia}
+\label{sec:metodologia}
+
+\subsection{Implementações e Procedimento Experimental}
+As três versões foram desenvolvidas em linguagem C, garantindo paridade metodológica:
+(i) \textbf{Tradicional:} recursivo puro com partição de Lomuto e pivô em $A[r]$;
+(ii) \textbf{Híbrido:} idêntico ao tradicional, acionando Insertion Sort quando o subvetor possuir tamanho menor que $M$;
+(iii) \textbf{Híbrido com Mediana de Três:} aplica a mediana de três antes do particionamento de Lomuto.
+
+Avaliaram-se os tamanhos $n \in \{1.000,\, 5.000,\, 10.000,\, 50.000\}$ em cinco perfis de entrada: \textit{Aleatório} (distribuição uniforme em $[0, 10^6)$ via gerador rápido \textit{xorshift64} com semente fixa), \textit{Ordenado} ($A[i]=i$), \textit{Inverso} ($A[i]=n-i$), \textit{Repetidos} (10 valores distintos sorteados uniformemente em $[0, 9]$) e \textit{Pior Caso Tradicional} (crescente com pivô no fim).
+
+O limiar $M$ foi calibrado em conjunto independente ($M \in \{5, 10, 20, 30, 50\}$ em entradas aleatórias disjuntas de $n=20.000$, $100.000$ e $300.000$). Foram medidas três grandezas: tempo de execução (ms) via \texttt{clock\_gettime(CLOCK\_MONOTONIC)}, contagem exata de comparações entre elementos e contagem de trocas/deslocamentos (soma das permutas em partição e deslocamentos no Insertion Sort). Cada ensaio foi executado 5 vezes (reportando-se a média aritmética), sobre cópias idênticas do mesmo vetor, com verificação automática de ordenação e conservação da soma total dos elementos.
+
+Ambiente computacional: processador AMD Ryzen 5 2600X (6 núcleos, 12 threads @ 3,60~GHz, 16~MB L3 cache), 16~GB RAM DDR4 2666~MHz, Microsoft Windows 11 Pro 64-bit, compilador GCC 16.1.0 (`-O2 -Wall -Wextra`). Para viabilizar a medição do pior caso sem esgotamento de memória em $n=50.000$, a pilha foi ajustada para 64~MB (`-Wl,--stack,67108864`).
+
+\clearpage
+
+%% ------------------------------------------------------------
+\section{Resultados e Discussão}
+\label{sec:resultados}
+
+\subsection{Calibração de M}
+A Tabela~\ref{tab:calibracao} e a Figura~\ref{fig:calibracao} apresentam os dados da calibração empírica de $M$.
+
+\begin{table}[htbp]
+\centering
+\caption{Calibração empírica de $M$ com instâncias aleatórias independentes.}
+\label{tab:calibracao}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{crrrrr}
+\toprule
+$M$ & Hib. 20k (ms) & Hib. 100k (ms) & Hib. 300k (ms) & $\sum$ Híb. (ms) & $\sum$ Híb.+Med3 (ms) \\
+\midrule
+5  & 1,039 & 5,900 & 20,212 & 27,151 & 26,721 \\
+10 & 1,003 & 5,718 & 19,016 & 25,738 & 26,048 \\
+20 & 0,950 & 5,414 & 18,713 & 25,077 & 24,373 \\
+\textbf{30} & \textbf{0,932} & \textbf{5,336} & \textbf{17,920} & \textbf{24,188} & \textbf{24,001} \\
+50 & 0,980 & 5,629 & 19,307 & 25,916 & 25,291 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.70\textwidth]{figuras/calibracao_m.pdf}
+\caption{Curva de calibração do limiar $M$ nas instâncias de calibração.}
+\label{fig:calibracao}
+\end{figure}
+
+O ponto de mínimo ocorreu em $M=30$. Abaixo de 20, a recursão gera sobrecarga apreciável; acima de 30, o custo quadrático do Insertion Sort penaliza partições maiores. Assim, $M=30$ foi fixado para todos os testes subsequentes.
+
+\clearpage
+
+\subsection{Entradas Aleatórias}
+A Tabela~\ref{tab:aleatorio} e a Figura~\ref{fig:aleatorio_painel} trazem o desempenho em entradas aleatórias.
+
+\begin{table}[htbp]
+\centering
+\caption{Desempenho com entradas aleatórias ($M=30$).}
+\label{tab:aleatorio}
+\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{llrrr}
+\toprule
+$n$ & Métrica & Tradicional & Híbrido & Híbrido + Med.3 \\
+\midrule
+1.000 & Tempo (ms) & 0,0374 & 0,0306 & \textbf{0,0304} \\
+      & Comparações & \textbf{10.983} & 12.665 & 12.589 \\
+      & Trocas/Mov. & \textbf{4.409} & 7.350 & 8.412 \\
+\midrule
+5.000 & Tempo (ms) & 0,2289 & \textbf{0,1977} & 0,1984 \\
+      & Comparações & 71.815 & 82.028 & \textbf{71.577} \\
+      & Trocas/Mov. & \textbf{30.577} & 46.547 & 45.687 \\
+\midrule
+10.000 & Tempo (ms) & 0,5138 & 0,4366 & \textbf{0,4224} \\
+       & Comparações & \textbf{160.542} & 179.798 & 162.729 \\
+       & Trocas/Mov. & \textbf{66.659} & 98.347 & 97.744 \\
+\midrule
+50.000 & Tempo (ms) & 2,9134 & 2,6036 & \textbf{2,5354} \\
+       & Comparações & 926.701 & 1.023.064 & \textbf{923.115} \\
+       & Trocas/Mov. & \textbf{461.264} & 615.080 & 553.191 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}{0.49\textwidth}
+  \centering
+  \includegraphics[width=\textwidth]{figuras/tempo_aleatorio.pdf}
+  \caption{Tempo em dados aleatórios.}
+  \label{fig:tempo_aleatorio}
+\end{minipage}\hfill
+\begin{minipage}{0.49\textwidth}
+  \centering
+  \includegraphics[width=\textwidth]{figuras/operacoes_aleatorio.pdf}
+  \caption{Operações ($n=50.000$, aleatório).}
+  \label{fig:operacoes_aleatorio}
+\end{minipage}
+\label{fig:aleatorio_painel}
+\end{figure}
+
+As versões híbridas superaram a tradicional em todos os tamanhos, com ganhos de 11\% a 13\% no tempo. Nota-se que o Híbrido efetuou mais trocas/movimentações (615.080 contra 461.264 em $n=50.000$), mas foi mais veloz. Isso confirma que eliminar chamadas recursivas e favorecer o cache L1 supera a adição de instruções aritméticas simples de deslocamento em memória.
+
+\clearpage
+
+\subsection{Pior Caso e Estouro de Pilha}
+A Tabela~\ref{tab:pior_caso} e a Figura~\ref{fig:tempo_pior_caso} revelam a discrepância de ordens assintóticas no Pior Caso.
+
+\begin{table}[htbp]
+\centering
+\caption{Resultados obtidos no perfil de Pior Caso ($M=30$).}
+\label{tab:pior_caso}
+\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{llrrr}
+\toprule
+$n$ & Métrica & Tradicional & Híbrido & Híbrido + Med.3 \\
+\midrule
+1.000 & Tempo (ms) & 0,2682 & 0,2625 & \textbf{0,0065} \\
+      & Comparações & 499.500 & 499.122 & \textbf{6.942} \\
+      & Trocas/Mov. & \textbf{0} & \textbf{0} & 126 \\
+\midrule
+5.000 & Tempo (ms) & 6,2488 & 6,2358 & \textbf{0,0351} \\
+      & Comparações & 12.497.500 & 12.497.122 & \textbf{44.752} \\
+      & Trocas/Mov. & \textbf{0} & \textbf{0} & 510 \\
+\midrule
+10.000 & Tempo (ms) & 24,7486 & 27,9785 & \textbf{0,0752} \\
+       & Comparações & 49.995.000 & 49.994.622 & \textbf{99.497} \\
+       & Trocas/Mov. & \textbf{0} & \textbf{0} & 1.022 \\
+\midrule
+50.000 & Tempo (ms) & 649,6029 & 656,4915 & \textbf{0,4115} \\
+       & Comparações & 1.249.975.000 & 1.249.974.622 & \textbf{597.963} \\
+       & Trocas/Mov. & \textbf{0} & \textbf{0} & 4.094 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.70\textwidth]{figuras/tempo_pior_caso.pdf}
+\caption{Tempo de execução em escala logarítmica para o pior caso.}
+\label{fig:tempo_pior_caso}
+\end{figure}
+
+No tradicional e no híbrido ingênuo, a partição com pivô final dividiu o vetor em $n-1$ e 0 elementos, exigindo $\approx 1{,}25$ bilhão de comparações ($\approx n^2/2$) e $\approx 650$~ms em $n=50.000$. Com a pilha padrão de 2~MB do Windows/MinGW, a recursão com 50.000 quadros provocou falha por estouro de pilha (\textit{stack overflow}), confirmando a advertência metodológica do trabalho prático. Foi indispensável vincular o programa com pilha de 64~MB para aferir os dados.
+
+Já a mediana de três selecionou o elemento central exato, restaurando partições balanceadas. Para $n=50.000$, demandou apenas $597.963$ comparações e 0,41~ms, alcançando uma aceleração de \textbf{1.578 vezes} sobre o tradicional.
+
+\clearpage
+
+\subsection{Entradas Inversas e Elementos Repetidos}
+A Tabela~\ref{tab:inverso_repetidos} e a Figura~\ref{fig:tempo_inverso_painel} documentam o comportamento nas instâncias com ordem decrescente e com alta densidade de duplicatas.
+
+\begin{table}[htbp]
+\centering
+\caption{Desempenho com entradas Inversas e Repetidas ($n=50.000, M=30$).}
+\label{tab:inverso_repetidos}
+\small
+\setlength{\tabcolsep}{5.5pt}
+\begin{tabular}{llrrr}
+\toprule
+Perfil & Métrica & Tradicional & Híbrido & Híbrido + Med.3 \\
+\midrule
+Inverso & Tempo (ms) & 738,5514 & 715,1306 & \textbf{2,0167} \\
+        & Comparações & 1.249.975.000 & 1.249.974.973 & \textbf{1.618.461} \\
+        & Trocas/Mov. & \textbf{25.000} & 25.364 & 870.722 \\
+\midrule
+Repetidos & Tempo (ms) & \textbf{63,9227} & 67,9179 & 66,7169 \\
+          & Comparações & 125.166.694 & \textbf{125.162.914} & 125.302.601 \\
+          & Trocas/Mov. & 124.828 & \textbf{124.548} & 179.430 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{figuras/tempo_inverso_repetidos.pdf}
+\caption{Tempos para entrada inversa (escala log) e chaves repetidas.}
+\label{fig:tempo_inverso_painel}
+\end{figure}
+
+Na entrada decrescente, o Quicksort tradicional e o híbrido apresentaram degradação quadrática (738~ms em $n=50.000$), enquanto a mediana de três executou em 2,01~ms (aceleração de 366 vezes).
+
+Por outro lado, o perfil com elementos repetidos demonstrou um caso em que a otimização investigada \textbf{não trouxe benefício}: o esquema de Lomuto reúne os elementos repetidos na partição direita ($A[j] < \text{pivô}$), causando assimetria em todas as três versões ($\approx 64$ a 67~ms e 125 milhões de comparações em $n=50.000$). Esse resultado justifica o emprego do particionamento em 3 vias (Dijkstra/Bentley-McIlroy~\cite{bentley1993}) para instâncias com repetidos.
+
+\subsection{Discussão Crítica}
+A análise comparativa permite sintetizar as implicações arquiteturais observadas:
+\begin{enumerate}
+  \item \textbf{Custo de instruções x localidade de memória:} A versão híbrida realizou mais movimentações de memória que a tradicional em dados aleatórios ($615.080$ contra $461.264$ trocas/movimentações para $n=50.000$), mas obteve redução de tempo de $\approx 11\%$. A supressão da sobrecarga recursiva e a operação contígua no cache L1 superam o custo aritmético de deslocamentos lineares.
+  \item \textbf{Estabilidade da Mediana de Três:} Embora execute comparações adicionais por partição, a mediana de três impede decisivamente que entradas ordenadas ou inversas degradem para $O(n^2)$.
+  \item \textbf{Limitações metodológicas:} Em instâncias muito pequenas ($n = 1.000$), medições na escala de microssegundos sofrem com ruídos de chaveamento do sistema operacional. As tendências assintóticas mostram-se consistentes e estáveis a partir de $n \ge 5.000$.
+\end{enumerate}
+
+%% ------------------------------------------------------------
+\section{Conclusão}
+\label{sec:conclusao}
+
+Este trabalho apresentou um estudo comparativo teórico e experimental entre três variantes do Quicksort. A abordagem híbrida com Insertion Sort ($M=30$) confirmou ganhos de 11\% a 13\% em tempo para entradas aleatórias, comprovando que a atenuação da sobrecarga recursiva supera o acréscimo de deslocamentos locais.
+
+Os ensaios demonstraram a vulnerabilidade crítica da versão tradicional em vetores ordenados e inversos, com colapso quadrático e estouro de pilha para $n=50.000$ sob a pilha padrão. A variante híbrida com mediana de três neutralizou totalmente essa patologia, mantendo a complexidade em $O(n \log n)$ com ganhos superiores a 1.500 vezes. Por fim, identificou-se que chaves redundantes demandam particionamento em 3 vias. Como trabalhos futuros, recomenda-se integrar o particionamento em 3 vias de Dijkstra e heurísticas de introspecção (\textit{Introsort}).
+
+%% ------------------------------------------------------------
+\bibliographystyle{sbc}
+\bibliography{referencias}
+
+\end{document}
